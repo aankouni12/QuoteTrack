@@ -45,6 +45,25 @@
 
             <button type="submit">Save Changes</button>
         </form>
+        <section aria-labelledby="estimate-heading">
+            <h2 id="estimate-heading">Customer estimate</h2>
+            {% if estimate_saved %}
+            <p class="success" role="status">Estimate saved.</p>
+            {% endif %}
+            <p><strong>Saved estimate:</strong> {{ '$' ~ estimate if estimate else 'No estimate yet' }}</p>
+            <form method="POST" action="{{ url_for('save_estimate', request_id=r['id']) }}">
+                <input type="hidden" name="csrf_token" value="{{ estimate_csrf }}">
+                <label for="estimate_amount">Estimate amount (USD)</label>
+                <input type="text" id="estimate_amount" name="estimate_amount" inputmode="decimal"
+                       value="{{ estimate_input }}" maxlength="10" required
+                       {% if estimate_error %}aria-invalid="true" aria-describedby="estimate-error"{% endif %}>
+                {% if estimate_error %}
+                <p class="errors" id="estimate-error" role="alert">{{ estimate_error }}</p>
+                {% endif %}
+                <p class="muted">Saving does not email the customer or change the request status.</p>
+                <button type="submit">Save Estimate</button>
+            </form>
+        </section>
     </main>
 </body>
 </html>

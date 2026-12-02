@@ -1,3 +1,4 @@
+DROP TABLE IF EXISTS estimates;
 DROP TABLE IF EXISTS requests;
 DROP TABLE IF EXISTS customers;
 DROP TABLE IF EXISTS owners;
@@ -27,4 +28,10 @@ CREATE TABLE requests (
     follow_up_date DATE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (customer_id) REFERENCES customers (id)
+);
+
+CREATE TABLE IF NOT EXISTS estimates (
+    request_id INTEGER PRIMARY KEY REFERENCES requests(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents BETWEEN 1 AND 999999999),
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+from secrets import compare_digest, token_urlsafe
 from contextlib import closing
 from datetime import date
 from functools import wraps
@@ -197,6 +198,55 @@ def dashboard():
     )
 
 
+def estimate_csrf_token():
+    if "estimate_csrf" not in session:
+        session["estimate_csrf"] = token_urlsafe(32)
+    return session["estimate_csrf"]
+
+
+def estimate_amount_in_cents(value):
+    # Work in integer cents rather than rounding binary floating-point values.
+    if not re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?", value):
+        raise ValueError
+    dollars, _, cents = value.partition(".")
+    amount = int(dollars) * 100 + int(cents.ljust(2, "0"))
+    if amount <= 0:
+        raise ValueError
+    return amount
+
+
+@app.post("/requests/<int:request_id>/estimate")
+@login_required
+def save_estimate(request_id):
+    expected = session.get("estimate_csrf")
+    submitted = request.form.get("csrf_token", "")
+    if not expected or not compare_digest(expected.encode("ascii"), submitted.encode("utf-8")):
+        abort(400)
+
+    amount_text = request.form.get("estimate_amount", "").strip()
+    with closing(get_db()) as conn:
+        row = conn.execute("SELECT id FROM requests WHERE id = ?", (request_id,)).fetchone()
+        if row is None:
+            abort(404)
+        try:
+            amount = estimate_amount_in_cents(amount_text)
+        except ValueError:
+            return render_request_detail(
+                request_id, estimate_error="Enter a positive USD amount with up to two decimal places.",
+                estimate_input=amount_text,
+            )
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO estimates (request_id, amount_cents) VALUES (?, ?)
+                ON CONFLICT(request_id) DO UPDATE SET
+                    amount_cents = excluded.amount_cents, updated_at = CURRENT_TIMESTAMP
+                """,
+                (request_id, amount),
+            )
+    return redirect(url_for("request_detail", request_id=request_id, estimate_saved=1))
+
+
 @app.route("/requests/<int:request_id>", methods=["GET", "POST"])
 @login_required
 def request_detail(request_id):
@@ -234,11 +284,18 @@ def request_detail(request_id):
                         abort(404)
                 return redirect(url_for("request_detail", request_id=request_id, saved=1))
 
+    return render_request_detail(request_id, error=error)
+
+
+def render_request_detail(request_id, error=None, estimate_error=None, estimate_input=None):
+    with closing(get_db()) as conn:
         row = conn.execute(
             """
-            SELECT requests.*, customers.name, customers.email, customers.phone
+            SELECT requests.*, customers.name, customers.email, customers.phone,
+                   estimates.amount_cents AS estimate_cents
             FROM requests
             JOIN customers ON customers.id = requests.customer_id
+            LEFT JOIN estimates ON estimates.request_id = requests.id
             WHERE requests.id = ?
             """,
             (request_id,),
@@ -247,14 +304,21 @@ def request_detail(request_id):
     if row is None:
         abort(404)
 
+    amount = row["estimate_cents"]
+    estimate = f"{amount // 100}.{amount % 100:02d}" if amount is not None else ""
     return render_template(
         "request_detail.html",
         r=row,
         statuses=STATUSES,
-        form=request.form,
+        form=request.form if not estimate_error else {},
         error=error,
         saved=request.method == "GET" and request.args.get("saved"),
-    ), 400 if error else 200
+        estimate=estimate,
+        estimate_input=estimate if estimate_input is None else estimate_input,
+        estimate_csrf=estimate_csrf_token(),
+        estimate_error=estimate_error,
+        estimate_saved=request.method == "GET" and request.args.get("estimate_saved"),
+    ), 400 if error or estimate_error else 200
 
 
 if __name__ == "__main__":
