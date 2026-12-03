@@ -80,8 +80,14 @@
                     </tfoot>
                 </table>
             </div>
+            <p class="estimate-actions">
+                <a class="button-link" href="{{ url_for('print_estimate', request_id=r['id']) }}">View &amp; print estimate</a>
+            </p>
             {% elif estimate_total %}
             <p><strong>Saved estimate:</strong> {{ estimate_total | money }} (no line items)</p>
+            <p class="estimate-actions">
+                <a class="button-link" href="{{ url_for('print_estimate', request_id=r['id']) }}">View &amp; print estimate</a>
+            </p>
             {% else %}
             <p class="muted">No estimate yet.</p>
             {% endif %}

@@ -161,3 +161,17 @@ tfoot th { border-bottom: none; }
 .estimate .muted { margin-top: 10px; }
 
 .owner-link { margin: 20px 0 0; text-align: center; color: #616e7c; font-size: 0.9rem; }
+
+.estimate-actions { margin: 12px 0 0; }
+
+.button-link {
+    display: inline-block;
+    padding: 8px 16px;
+    border: 1px solid #17607f;
+    border-radius: 6px;
+    color: #17607f;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.button-link:hover { background: #eef5f8; }

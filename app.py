@@ -3,8 +3,9 @@ import re
 import sqlite3
 from secrets import compare_digest, token_urlsafe
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timezone
 from functools import wraps
+from urllib.parse import quote
 
 from flask import Flask, render_template, request, redirect, url_for, abort, session
 from werkzeug.security import check_password_hash
@@ -15,6 +16,7 @@ DATABASE = "quotetrack.db"
 SERVICE_TYPES = ["Cleaning", "Handyman", "Maintenance", "Other"]
 STATUSES = ["New", "Contacted", "Estimate Sent", "Won", "Lost"]
 CLOSED_STATUSES = ["Won", "Lost"]
+BUSINESS_NAME = os.environ.get("QUOTETRACK_BUSINESS_NAME", "QuoteTrack Services")
 
 
 def get_db():
@@ -395,6 +397,69 @@ def render_request_detail(request_id, error=None, estimate_errors=None, typed_ro
         estimate_errors=estimate_errors or [],
         estimate_saved=request.method == "GET" and request.args.get("estimate_saved"),
     ), 400 if error or estimate_errors else 200
+
+
+def load_estimate(request_id):
+    """Return the request row and its line items, or abort if there is no estimate."""
+    with closing(get_db()) as conn:
+        row = conn.execute(
+            """
+            SELECT requests.id, requests.service_type, requests.description,
+                   customers.name, customers.email, customers.phone,
+                   estimates.amount_cents AS total_cents, estimates.updated_at
+            FROM requests
+            JOIN customers ON customers.id = requests.customer_id
+            LEFT JOIN estimates ON estimates.request_id = requests.id
+            WHERE requests.id = ?
+            """,
+            (request_id,),
+        ).fetchone()
+        if row is None or row["total_cents"] is None:
+            abort(404)
+        items = conn.execute(
+            """
+            SELECT item, quantity, unit_price_cents, quantity * unit_price_cents AS line_total_cents
+            FROM estimate_items
+            WHERE request_id = ?
+            ORDER BY position
+            """,
+            (request_id,),
+        ).fetchall()
+    return row, items
+
+
+def local_date(utc_timestamp):
+    # SQLite stores CURRENT_TIMESTAMP in UTC, so convert it to this computer's time zone
+    moment = datetime.fromisoformat(utc_timestamp).replace(tzinfo=timezone.utc)
+    return moment.astimezone().date().isoformat()
+
+
+def gmail_compose_link(row, items):
+    """Build a link that opens a Gmail draft with the estimate filled in."""
+    lines = [f"Hi {row['name']},", "", f"Here is your estimate for {row['service_type'].lower()} work:", ""]
+    for i in items:
+        lines.append(f"- {i['item']}: {i['quantity']} x {money(i['unit_price_cents'])} = {money(i['line_total_cents'])}")
+    if items:
+        lines.append("")
+    lines += [f"Total: {money(row['total_cents'])}", "", "Reply to this email if you have any questions.", "", BUSINESS_NAME]
+    subject = f"Your estimate from {BUSINESS_NAME} (#{row['id']})"
+    to, subject, body = quote(row["email"]), quote(subject), quote(chr(10).join(lines))
+    # Opens Gmail's compose page in any browser. The owner reviews the draft and clicks Send.
+    return f"https://mail.google.com/mail/?view=cm&fs=1&to={to}&su={subject}&body={body}"
+
+
+@app.route("/requests/<int:request_id>/estimate/print")
+@login_required
+def print_estimate(request_id):
+    row, items = load_estimate(request_id)
+    return render_template(
+        "estimate_print.html",
+        r=row,
+        items=items,
+        business_name=BUSINESS_NAME,
+        issued=local_date(row["updated_at"]),
+        gmail_link=gmail_compose_link(row, items),
+    )
 
 
 if __name__ == "__main__":
