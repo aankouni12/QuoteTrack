@@ -21,6 +21,15 @@ CREATE TABLE IF NOT EXISTS estimates (
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
         """)
+        conn.execute("""CREATE TABLE IF NOT EXISTS estimate_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id INTEGER NOT NULL REFERENCES requests(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    item TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity BETWEEN 1 AND 9999),
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents BETWEEN 1 AND 999999999)
+);
+        """)
 
 
 if __name__ == "__main__":

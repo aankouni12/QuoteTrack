@@ -215,6 +215,54 @@ def estimate_amount_in_cents(value):
     return amount
 
 
+@app.template_filter("money")
+def money(cents):
+    return f"${cents // 100:,}.{cents % 100:02d}"
+
+
+def cents_to_input(cents):
+    return f"{cents // 100}.{cents % 100:02d}"
+
+
+def parse_estimate_items(form):
+    """Turn the item, quantity, and price columns into a list of line items."""
+    names = form.getlist("item")
+    quantities = form.getlist("quantity")
+    prices = form.getlist("unit_price")
+    items, errors, typed_rows = [], [], []
+
+    for number, (name, quantity, price) in enumerate(zip(names, quantities, prices), start=1):
+        name, quantity, price = name.strip(), quantity.strip(), price.strip()
+        typed_rows.append({"item": name, "quantity": quantity, "unit_price": price})
+        if not (name or quantity or price):
+            continue  # Blank rows are ignored
+        if not name:
+            errors.append(f"Row {number}: enter an item name.")
+        elif len(name) > 100:
+            errors.append(f"Row {number}: keep the item name under 100 characters.")
+        if not re.fullmatch(r"[0-9]{1,4}", quantity) or int(quantity) == 0:
+            errors.append(f"Row {number}: quantity must be a whole number from 1 to 9999.")
+        try:
+            price_cents = estimate_amount_in_cents(price)
+        except ValueError:
+            errors.append(f"Row {number}: enter a positive price with up to two decimal places.")
+            price_cents = None
+        if name and len(name) <= 100 and quantity.isdigit() and int(quantity) > 0 and price_cents:
+            items.append({
+                "item": name,
+                "quantity": int(quantity),
+                "unit_price_cents": price_cents,
+                "line_total_cents": int(quantity) * price_cents,
+            })
+
+    if not errors and not items:
+        errors.append("Add at least one item with a quantity and price.")
+    total = sum(i["line_total_cents"] for i in items)
+    if not errors and total > 999999999:
+        errors.append("The estimate total is too large.")
+    return items, total, errors, typed_rows
+
+
 @app.post("/requests/<int:request_id>/estimate")
 @login_required
 def save_estimate(request_id):
@@ -223,18 +271,13 @@ def save_estimate(request_id):
     if not expected or not compare_digest(expected.encode("ascii"), submitted.encode("utf-8")):
         abort(400)
 
-    amount_text = request.form.get("estimate_amount", "").strip()
     with closing(get_db()) as conn:
         row = conn.execute("SELECT id FROM requests WHERE id = ?", (request_id,)).fetchone()
         if row is None:
             abort(404)
-        try:
-            amount = estimate_amount_in_cents(amount_text)
-        except ValueError:
-            return render_request_detail(
-                request_id, estimate_error="Enter a positive USD amount with up to two decimal places.",
-                estimate_input=amount_text,
-            )
+        items, total, errors, typed_rows = parse_estimate_items(request.form)
+        if errors:
+            return render_request_detail(request_id, estimate_errors=errors, typed_rows=typed_rows)
         with conn:
             conn.execute(
                 """
@@ -242,7 +285,24 @@ def save_estimate(request_id):
                 ON CONFLICT(request_id) DO UPDATE SET
                     amount_cents = excluded.amount_cents, updated_at = CURRENT_TIMESTAMP
                 """,
-                (request_id, amount),
+                (request_id, total),
+            )
+            # Saving replaces the whole list, so removed rows disappear
+            conn.execute("DELETE FROM estimate_items WHERE request_id = ?", (request_id,))
+            conn.executemany(
+                """
+                INSERT INTO estimate_items (request_id, position, item, quantity, unit_price_cents)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (request_id, position, i["item"], i["quantity"], i["unit_price_cents"])
+                    for position, i in enumerate(items, start=1)
+                ],
+            )
+            # Move early-stage requests forward, but never undo Won or Lost
+            conn.execute(
+                "UPDATE requests SET status = 'Estimate Sent' WHERE id = ? AND status IN ('New', 'Contacted')",
+                (request_id,),
             )
     return redirect(url_for("request_detail", request_id=request_id, estimate_saved=1))
 
@@ -287,7 +347,7 @@ def request_detail(request_id):
     return render_request_detail(request_id, error=error)
 
 
-def render_request_detail(request_id, error=None, estimate_error=None, estimate_input=None):
+def render_request_detail(request_id, error=None, estimate_errors=None, typed_rows=None):
     with closing(get_db()) as conn:
         row = conn.execute(
             """
@@ -300,25 +360,41 @@ def render_request_detail(request_id, error=None, estimate_error=None, estimate_
             """,
             (request_id,),
         ).fetchone()
+        if row is None:
+            abort(404)
+        items = conn.execute(
+            """
+            SELECT item, quantity, unit_price_cents, quantity * unit_price_cents AS line_total_cents
+            FROM estimate_items
+            WHERE request_id = ?
+            ORDER BY position
+            """,
+            (request_id,),
+        ).fetchall()
 
-    if row is None:
-        abort(404)
+    if typed_rows is None:
+        typed_rows = [
+            {"item": i["item"], "quantity": str(i["quantity"]), "unit_price": cents_to_input(i["unit_price_cents"])}
+            for i in items
+        ]
+    # Always leave a few empty rows for new items
+    blank_rows = max(5 - len(typed_rows), 2)
+    form_rows = typed_rows + [{"item": "", "quantity": "", "unit_price": ""}] * blank_rows
 
-    amount = row["estimate_cents"]
-    estimate = f"{amount // 100}.{amount % 100:02d}" if amount is not None else ""
     return render_template(
         "request_detail.html",
         r=row,
         statuses=STATUSES,
-        form=request.form if not estimate_error else {},
+        form=request.form if not estimate_errors else {},
         error=error,
         saved=request.method == "GET" and request.args.get("saved"),
-        estimate=estimate,
-        estimate_input=estimate if estimate_input is None else estimate_input,
+        items=items,
+        estimate_total=row["estimate_cents"],
+        form_rows=form_rows,
         estimate_csrf=estimate_csrf_token(),
-        estimate_error=estimate_error,
+        estimate_errors=estimate_errors or [],
         estimate_saved=request.method == "GET" and request.args.get("estimate_saved"),
-    ), 400 if error or estimate_error else 200
+    ), 400 if error or estimate_errors else 200
 
 
 if __name__ == "__main__":

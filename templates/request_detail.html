@@ -45,22 +45,71 @@
 
             <button type="submit">Save Changes</button>
         </form>
-        <section aria-labelledby="estimate-heading">
+        <section class="estimate" aria-labelledby="estimate-heading">
             <h2 id="estimate-heading">Customer estimate</h2>
             {% if estimate_saved %}
             <p class="success" role="status">Estimate saved.</p>
             {% endif %}
-            <p><strong>Saved estimate:</strong> {{ '$' ~ estimate if estimate else 'No estimate yet' }}</p>
+
+            {% if items %}
+            <div class="table-wrap">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Item</th>
+                            <th class="num">Qty</th>
+                            <th class="num">Price</th>
+                            <th class="num">Line total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for i in items %}
+                        <tr>
+                            <td>{{ i['item'] }}</td>
+                            <td class="num">{{ i['quantity'] }}</td>
+                            <td class="num">{{ i['unit_price_cents'] | money }}</td>
+                            <td class="num">{{ i['line_total_cents'] | money }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th colspan="3">Total</th>
+                            <th class="num">{{ estimate_total | money }}</th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            {% elif estimate_total %}
+            <p><strong>Saved estimate:</strong> {{ estimate_total | money }} (no line items)</p>
+            {% else %}
+            <p class="muted">No estimate yet.</p>
+            {% endif %}
+
+            <h3>{{ 'Edit estimate' if estimate_total else 'Create estimate' }}</h3>
+            {% if estimate_errors %}
+            <ul class="errors" id="estimate-error" role="alert">
+                {% for e in estimate_errors %}
+                <li>{{ e }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
             <form method="POST" action="{{ url_for('save_estimate', request_id=r['id']) }}">
                 <input type="hidden" name="csrf_token" value="{{ estimate_csrf }}">
-                <label for="estimate_amount">Estimate amount (USD)</label>
-                <input type="text" id="estimate_amount" name="estimate_amount" inputmode="decimal"
-                       value="{{ estimate_input }}" maxlength="10" required
-                       {% if estimate_error %}aria-invalid="true" aria-describedby="estimate-error"{% endif %}>
-                {% if estimate_error %}
-                <p class="errors" id="estimate-error" role="alert">{{ estimate_error }}</p>
-                {% endif %}
-                <p class="muted">Saving does not email the customer or change the request status.</p>
+                <div class="item-row item-head" aria-hidden="true">
+                    <span>Item</span><span>Qty</span><span>Price (USD)</span>
+                </div>
+                {% for row in form_rows %}
+                <div class="item-row">
+                    <input type="text" name="item" value="{{ row['item'] }}" maxlength="100"
+                           placeholder="e.g. Deep clean, per room" aria-label="Item {{ loop.index }}">
+                    <input type="text" name="quantity" value="{{ row['quantity'] }}" inputmode="numeric"
+                           maxlength="4" aria-label="Quantity {{ loop.index }}">
+                    <input type="text" name="unit_price" value="{{ row['unit_price'] }}" inputmode="decimal"
+                           maxlength="10" aria-label="Price {{ loop.index }}">
+                </div>
+                {% endfor %}
+                <p class="muted">Leave a row blank to skip it. The total is calculated when you save, and a New or Contacted request moves to Estimate Sent.</p>
                 <button type="submit">Save Estimate</button>
             </form>
         </section>

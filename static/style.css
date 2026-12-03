@@ -136,3 +136,28 @@ h2 { font-size: 1.2rem; }
 
 .badge.overdue { background: #fdecea; color: #9b1c1c; }
 .badge.due-today { background: #e6f0f5; color: #17607f; }
+.estimate { margin-top: 32px; border-top: 1px solid #e4e7eb; padding-top: 8px; }
+
+.estimate h3 { margin-bottom: 4px; }
+
+.num { text-align: right; }
+
+tfoot th { border-bottom: none; }
+
+.item-row {
+    display: grid;
+    grid-template-columns: 1fr 70px 110px;
+    gap: 8px;
+}
+
+.item-row input { margin-top: 8px; }
+
+.item-head {
+    font-weight: 600;
+    font-size: 0.9rem;
+    margin-top: 12px;
+}
+
+.estimate .muted { margin-top: 10px; }
+
+.owner-link { margin: 20px 0 0; text-align: center; color: #616e7c; font-size: 0.9rem; }

@@ -49,6 +49,9 @@ class OwnerLoginTests(unittest.TestCase):
     def test_customer_form_stays_public(self):
         self.assertEqual(self.client.get("/request").status_code, 200)
 
+    def test_customer_form_links_to_owner_login(self):
+        self.assertIn(b'href="/login"', self.client.get("/request").data)
+
     def test_wrong_password_is_rejected(self):
         response = self.log_in(password="wrong-password")
         self.assertEqual(response.status_code, 401)
