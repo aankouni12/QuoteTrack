@@ -11,7 +11,9 @@ from flask import Flask, render_template, request, redirect, url_for, abort, ses
 from werkzeug.security import check_password_hash
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("QUOTETRACK_SECRET_KEY", "dev-only-change-me")
+# Without the environment variable, a random key is made at startup, so no key is ever stored in the code.
+# Owners just log in again after the app restarts.
+app.secret_key = os.environ.get("QUOTETRACK_SECRET_KEY") or token_urlsafe(32)
 DATABASE = "quotetrack.db"
 SERVICE_TYPES = ["Cleaning", "Handyman", "Maintenance", "Other"]
 STATUSES = ["New", "Contacted", "Estimate Sent", "Won", "Lost"]
