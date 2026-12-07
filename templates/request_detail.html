@@ -7,8 +7,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+    {% include "_owner_nav.html" %}
     <main class="card">
-        <a href="{{ url_for('dashboard') }}">&larr; Back to dashboard</a>
+        <a class="back-link" href="{{ url_for('dashboard') }}">&larr; Back to dashboard</a>
         <h1>Request #{{ r['id'] }}</h1>
 
         {% if saved %}

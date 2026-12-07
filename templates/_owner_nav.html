@@ -1,0 +1,12 @@
+<header class="owner-nav">
+    <div class="owner-nav-inner">
+        <a class="brand" href="{{ url_for('dashboard') }}">QuoteTrack</a>
+        <nav class="owner-nav-links" aria-label="Owner menu">
+            <a href="{{ url_for('dashboard') }}">Dashboard</a>
+            <form method="POST" action="{{ url_for('logout') }}">
+                <span class="signed-in">Signed in as {{ session['username'] }}</span>
+                <button type="submit" class="secondary">Log out</button>
+            </form>
+        </nav>
+    </div>
+</header>

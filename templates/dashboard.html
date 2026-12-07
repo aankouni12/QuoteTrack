@@ -7,14 +7,9 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+    {% include "_owner_nav.html" %}
     <main class="card wide">
-        <div class="topbar">
-            <h1>Customer Requests</h1>
-            <form method="POST" action="{{ url_for('logout') }}">
-                <span class="signed-in">Signed in as {{ session['username'] }}</span>
-                <button type="submit" class="secondary">Log out</button>
-            </form>
-        </div>
+        <h1>Customer Requests</h1>
 
         <section class="due">
             <h2>Due for follow-up</h2>
@@ -107,4 +102,4 @@
         {% endif %}
     </main>
 </body>
-</html>
+</html>
